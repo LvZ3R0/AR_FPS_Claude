@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>AR FPS 1단계 테스트</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="view">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="overlay"></canvas>
+  </div>
+
+  <section id="menu">
+    <h1>AR FPS</h1>
+    <p>1단계: 카메라로 사람을 찾아 쏘기</p>
+    <p id="inapp" class="warn" hidden>카카오톡·네이버 같은 앱 안의 브라우저에서는 카메라가 안 될 수 있어요. Safari나 Chrome에서 열어 주세요.</p>
+    <button id="start" type="button">시작하기</button>
+    <p id="status" role="status"></p>
+    <p class="note">카메라 영상은 폰 안에서만 처리되고 어디에도 전송·저장하지 않아요.<br>움직일 때는 주변을 먼저 살펴 주세요.</p>
+  </section>
+
+  <div id="hud" hidden>
+    <div id="top"><span id="debug"></span><span id="kills"></span></div>
+    <div id="vignette"></div>
+    <div id="crosshair"></div>
+    <div id="message" role="status"></div>
+    <div id="bottom">
+      <div id="side">
+        <span id="ammo"></span>
+        <button id="scope" type="button" aria-pressed="false">스코프</button>
+        <button id="reload" type="button">재장전</button>
+      </div>
+      <button id="fire" type="button">발사</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

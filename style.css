@@ -1,0 +1,84 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0d1117;
+  color: #fff;
+  font-family: -apple-system, system-ui, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* 카메라 영상과 그 위의 그림은 같은 크기로 겹쳐 놓아야 조준이 맞아요 */
+#view { position: fixed; inset: 0; transition: transform 0.15s; }
+#view video, #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+body.scoped #view { transform: scale(2.5); }
+
+#menu {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px; padding: 24px; text-align: center; background: #0d1117;
+}
+#menu h1 { font-size: 40px; letter-spacing: 4px; }
+#status { min-height: 1.5em; color: #ffd166; line-height: 1.5; }
+.note { font-size: 13px; color: #9aa4b2; line-height: 1.6; }
+.warn { color: #ffd166; line-height: 1.5; }
+
+button {
+  font: inherit; font-weight: 700; color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.7); border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45); padding: 12px 20px;
+}
+button:disabled { opacity: 0.5; }
+#start { background: #e5484d; border-color: #e5484d; font-size: 20px; padding: 14px 40px; }
+
+#top {
+  z-index: 1;
+  position: fixed; left: 0; right: 0; top: 0;
+  display: flex; justify-content: space-between;
+  padding: calc(env(safe-area-inset-top) + 10px) 14px 10px;
+  font-size: 14px; text-shadow: 0 0 4px #000;
+}
+
+#vignette { position: fixed; inset: 0; pointer-events: none; display: none; }
+body.scoped #vignette {
+  display: block;
+  background: radial-gradient(circle at center, transparent 0, transparent 42vmin, rgba(0, 0, 0, 0.85) 43vmin);
+}
+
+/* 조준점: 정확히 화면 한가운데 */
+#crosshair {
+  position: fixed; left: calc(50% - 14px); top: calc(50% - 14px);
+  width: 28px; height: 28px; border: 2px solid #fff; border-radius: 50%;
+  box-shadow: 0 0 4px #000; pointer-events: none;
+}
+#crosshair::after {
+  content: ""; position: absolute; left: 10px; top: 10px;
+  width: 4px; height: 4px; border-radius: 50%; background: #fff;
+}
+#crosshair.on-target { border-color: #ff4d4d; }
+#crosshair.on-target::after { background: #ff4d4d; }
+
+#message {
+  position: fixed; left: 0; right: 0; top: calc(50% + 40px);
+  text-align: center; font-size: 22px; font-weight: 800;
+  text-shadow: 0 0 6px #000; pointer-events: none; opacity: 0;
+}
+#message.hit { color: #ffd166; }
+#message.kill { color: #ff6b6b; font-size: 28px; }
+
+#bottom {
+  z-index: 1;
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: flex; justify-content: space-between; align-items: flex-end;
+  padding: 16px 20px calc(env(safe-area-inset-bottom) + 20px);
+}
+#side { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+#ammo { font-size: 22px; font-weight: 800; text-shadow: 0 0 4px #000; }
+#scope[aria-pressed="true"] { background: #fff; color: #000; }
+#fire { width: 104px; height: 104px; font-size: 22px; background: rgba(229, 72, 77, 0.85); }
