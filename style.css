@@ -82,3 +82,17 @@ body.scoped #vignette {
 #ammo { font-size: 22px; font-weight: 800; text-shadow: 0 0 4px #000; }
 #scope[aria-pressed="true"] { background: #fff; color: #000; }
 #fire { width: 104px; height: 104px; font-size: 22px; background: rgba(229, 72, 77, 0.85); }
+
+#register {
+  position: fixed; z-index: 1; right: 14px;
+  top: calc(env(safe-area-inset-top) + 36px);
+  font-size: 14px; padding: 8px 14px;
+}
+#panel {
+  position: fixed; z-index: 2; left: 0; right: 0; bottom: 0;
+  display: flex; flex-direction: column; gap: 10px; text-align: center;
+  padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px);
+  background: rgba(13, 17, 23, 0.85);
+}
+#guide { min-height: 3em; line-height: 1.5; }
+.row { display: flex; gap: 10px; justify-content: center; }

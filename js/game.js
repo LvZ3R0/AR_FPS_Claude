@@ -70,7 +70,11 @@ export function bodyShape(pts) {
     .filter(([a, b]) => seen(pts[a]) && seen(pts[b]))
     .map(([a, b]) => [pts[a], pts[b]]);
 
-  return { head, torso, limbs, size };
+  const thighs = [[23, 25], [24, 26]]
+    .filter(([a, b]) => seen(pts[a]) && seen(pts[b]))
+    .map(([a, b]) => [pts[a], pts[b]]);
+
+  return { head, torso, limbs, thighs, size };
 }
 
 // 조준점이 어느 부위에 있는지: 'head' | 'torso' | 'limb' | null
@@ -187,6 +191,6 @@ export function track(tracker, shapes, now) {
     t.center = centers[i];
     t.size = shape.size;
     t.seenAt = now;
-    return { id: t.id, health: t.health, shape };
+    return { id: t.id, health: t.health, shape, memory: t };
   });
 }
