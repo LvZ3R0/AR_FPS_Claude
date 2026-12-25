@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>AR FPS 2단계 테스트</title>
+  <title>AR FPS 3단계 테스트</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,29 +14,46 @@
 
   <section id="menu">
     <h1>AR FPS</h1>
-    <p>2단계: 옷차림으로 선수 구분하기</p>
     <p id="inapp" class="warn" hidden>카카오톡·네이버 같은 앱 안의 브라우저에서는 카메라가 안 될 수 있어요. Safari나 Chrome에서 열어 주세요.</p>
-    <button id="start" type="button">시작하기</button>
+    <input id="name" type="text" maxlength="10" placeholder="닉네임" autocomplete="off">
+    <p id="outfit"></p>
+    <button id="register" type="button">① 내 옷차림 등록</button>
+    <p>② 방에 들어가기</p>
+    <button id="ffa" class="primary" type="button">FFA 방 (코드 없이)</button>
+    <div class="row">
+      <input id="code" type="text" inputmode="numeric" maxlength="4" placeholder="방 코드" autocomplete="off">
+      <button id="join" type="button">입장</button>
+    </div>
+    <button id="create" type="button">새 방 만들기</button>
+    <button id="practice" type="button">혼자 연습</button>
     <p id="status" role="status"></p>
-    <p class="note">카메라 영상은 폰 안에서만 처리되고 전송·저장하지 않아요. 등록한 옷 색 정보(숫자)만 이 폰에 저장돼요.<br>움직일 때는 주변을 먼저 살펴 주세요.</p>
+    <p class="note">카메라 영상은 전송·저장하지 않아요. 방에 들어가면 닉네임과 옷 색 정보(숫자)를 같은 방 사람에게 보내요.<br>P2P 연결이라 같은 방 사람이 내 IP 주소를 알 수 있고, FFA 방은 누구나 들어올 수 있어요.<br>움직일 때는 주변을 먼저 살펴 주세요.</p>
   </section>
 
   <div id="hud" hidden>
-    <div id="top"><span id="debug"></span><span id="kills"></span></div>
+    <div id="damage"></div>
     <div id="vignette"></div>
     <div id="crosshair"></div>
     <div id="message" role="status"></div>
-    <button id="register" type="button">선수 등록</button>
+    <div id="top">
+      <div id="stats">
+        <div id="room-status"></div>
+        <div id="hp"><div id="hp-fill"></div><span id="hp-text"></span></div>
+        <div id="scores"></div>
+        <div id="debug"></div>
+      </div>
+      <button id="leave" type="button">나가기</button>
+    </div>
     <div id="panel" hidden>
       <p id="guide" role="status"></p>
       <div class="row">
         <button id="front" type="button">앞모습</button>
         <button id="back" type="button">뒷모습</button>
+        <button id="flip" type="button">카메라 전환</button>
       </div>
       <div class="row">
         <button id="save" type="button">저장</button>
         <button id="cancel" type="button">취소</button>
-        <button id="clear" type="button">전체 삭제</button>
       </div>
     </div>
     <div id="bottom">
