@@ -81,12 +81,28 @@ body.scoped #vignette {
 #crosshair.on-target { border-color: #ff4d4d; }
 #crosshair.on-target::after { background: #ff4d4d; }
 
+#marker {
+  position: fixed; left: calc(50% - 28px); top: calc(50% - 28px);
+  width: 56px; height: 56px; opacity: 0; pointer-events: none;
+  --c: #fff; filter: drop-shadow(0 0 3px #000);
+}
+#marker::before, #marker::after {
+  content: ""; position: absolute; left: 25px; top: 0; width: 6px; height: 56px;
+  background: linear-gradient(var(--c) 32%, transparent 32% 68%, var(--c) 68%);
+  transform: rotate(45deg);
+}
+#marker::after { transform: rotate(-45deg); }
+#marker.head { --c: #ffd166; }
+#marker.kill { --c: #ff3b3b; }
+#marker.no::before { left: 0; width: 56px; border: 5px solid #bbb; border-radius: 50%; background: none; transform: none; }
+#marker.no::after { top: 4px; height: 48px; background: #bbb; transform: rotate(45deg); }
+
 #message {
   position: fixed; left: 0; right: 0; top: calc(50% + 40px);
   text-align: center; font-size: 22px; font-weight: 800;
   text-shadow: 0 0 6px #000; pointer-events: none; opacity: 0;
 }
-#message.hit { color: #ffd166; }
+#message.hit { color: #9cc2ff; }
 #message.kill { color: #ff6b6b; font-size: 28px; }
 
 #bottom {

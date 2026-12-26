@@ -206,7 +206,7 @@ const roomHandlers = {
       takeHit(other, msg.part);
     } else if (msg.type === 'killed' && msg.by === room.id) {
       kills += 1;
-      flash(`${other.name} 처치!`, 'kill');
+      mark('kill');
       sendState();
     }
   },
@@ -222,7 +222,6 @@ function takeHit(shooter, part) {
   damage(myHealth, part, RULES.weapon, performance.now());
   navigator.vibrate?.(150);
   $('damage').animate([{ opacity: 0.8 }, { opacity: 0 }], 400);
-  flash(`${shooter.name}에게 맞음`, 'kill');
   if (myHealth.deadAt !== null) {
     deaths += 1;
     room.send({ type: 'killed', by: shooter.id });
@@ -346,6 +345,18 @@ function flash(text, kind) {
   el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], { duration: 900, fill: 'forwards' });
 }
 
+// 화면 가운데 표시: body(흰 ✕) head(노란 ✕) kill(큰 빨간 ✕) no(⊘ 상대 아님)
+function mark(kind) {
+  const el = $('marker');
+  el.className = kind;
+  el.getAnimations().forEach((a) => a.cancel());
+  const size = kind === 'kill' ? 2 : kind === 'head' ? 1.4 : 1;
+  el.animate(
+    [{ opacity: 1, transform: `scale(${size * 1.3})` }, { opacity: 1, transform: `scale(${size})`, offset: 0.4 }, { opacity: 0, transform: `scale(${size})` }],
+    { duration: kind === 'kill' ? 900 : 450, fill: 'forwards' },
+  );
+}
+
 function shoot() {
   if (locking || myHealth.deadAt !== null) return;
   if (mode === 'room') {
@@ -354,31 +365,74 @@ function shoot() {
   }
   const now = performance.now();
   const result = fire(gun, now);
-  if (result === 'reloading') flash('재장전 중', 'info');
   if (result !== 'fired') return;
 
   $('crosshair').animate([{ transform: 'scale(1.8)' }, { transform: 'scale(1)' }], 150);
   const target = aimed(now);
-  if (!target) return flash('빗나감', 'info');
+  if (!target) return;
   const health = targetHealth(target.person);
-  if (!health) return flash('상대가 아니에요', 'info');
+  if (!health) return mark('no');
+  const kind = target.part === 'head' ? 'head' : 'body';
 
   if (mode === 'room') {
-    const other = opponent();
-    room.sendTo(other.id, { type: 'hit', part: target.part });
-    return flash(`${other.name} ${PART_NAME[target.part]} 명중`, 'hit');
+    room.sendTo(opponent().id, { type: 'hit', part: target.part });
+    return mark(kind);
   }
 
-  const amount = damage(health, target.part, gun.weapon, now);
-  if (health.deadAt !== null) {
-    kills += 1;
-    flash('처치!', 'kill');
-  } else {
-    flash(`${PART_NAME[target.part]} 명중 -${amount}`, 'hit');
-  }
+  damage(health, target.part, gun.weapon, now);
+  if (health.deadAt !== null) kills += 1;
+  mark(health.deadAt !== null ? 'kill' : kind);
 }
 
-function draw() {
+// target: 상대 / unset: 지정 전 / other: 행인 / down: 탈락 / locking: 지정하는 중
+const LOOK = {
+  target: { color: '#ff3b3b', width: 2, fill: 'rgba(255,59,59,0.3)', glow: true },
+  unset: { color: '#ffd166', width: 1, dash: true },
+  other: { color: 'rgba(255,255,255,0.35)', width: 0.6 },
+  down: { color: '#888', width: 1, fill: 'rgba(0,0,0,0.45)' },
+  locking: { color: '#fff', width: 2 },
+};
+
+function stateOf(person) {
+  if (locking?.memory === person.memory) return 'locking';
+  const health = targetHealth(person);
+  if (health && health.deadAt !== null) return 'down';
+  if (!lock) return 'unset';
+  return health ? 'target' : 'other';
+}
+
+function drawBody(shape, look, state, unit) {
+  ctx.save();
+  ctx.strokeStyle = look.color;
+  ctx.lineWidth = unit * look.width;
+  if (look.dash) ctx.setLineDash([unit * 4, unit * 3]);
+  if (look.glow) {
+    ctx.shadowColor = look.color;
+    ctx.shadowBlur = unit * 6;
+  }
+  ctx.beginPath();
+  shape.torso.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.closePath();
+  if (look.fill) {
+    ctx.fillStyle = look.fill;
+    ctx.fill();
+  }
+  if (state !== 'other') {
+    for (const [a, b] of shape.limbs) {
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+  }
+  ctx.stroke();
+  if (shape.head) {
+    ctx.beginPath();
+    ctx.arc(shape.head.x, shape.head.y, shape.head.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function draw(now) {
   const { videoWidth: w, videoHeight: h } = video;
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
@@ -388,48 +442,63 @@ function draw() {
   const unit = Math.max(w, h) / 400;
 
   for (const person of people) {
-    const { shape, memory } = person;
-    const health = targetHealth(person);
-    const dead = health !== null && health.deadAt !== null;
-    const chosen = locking?.memory === memory;
-    ctx.strokeStyle = chosen ? '#fff' : dead || (lock && !health) ? '#888' : health ? '#3df5a6' : '#ffd166';
-    ctx.lineWidth = chosen ? unit * 2 : unit;
-
-    ctx.beginPath();
-    shape.torso.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-    ctx.closePath();
-    for (const [a, b] of shape.limbs) {
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-    }
-    ctx.stroke();
-    if (shape.head) {
-      ctx.beginPath();
-      ctx.arc(shape.head.x, shape.head.y, shape.head.r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    const { shape } = person;
+    const state = stateOf(person);
+    drawBody(shape, LOOK[state], state, unit);
 
     const top = shape.head ? shape.head.y - shape.head.r : shape.torso[0].y - shape.size * 0.5;
     const cx = (shape.torso[0].x + shape.torso[1].x) / 2;
     const barW = Math.max(shape.size, unit * 30);
-    const y = Math.max(unit * 12, top - unit * 8);
-    if (health) {
+    const y = Math.max(unit * 22, top - unit * 8);
+
+    const health = targetHealth(person);
+    if (health && state !== 'down' && state !== 'locking') {
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(cx - barW / 2, y, barW, unit * 4);
       ctx.fillStyle = health.hp > 40 ? '#3df5a6' : '#ff5a5a';
       ctx.fillRect(cx - barW / 2, y, (barW * health.hp) / RULES.maxHp, unit * 4);
     }
-    // 닮은 정도(%)는 시험용 표시
-    const percent = lock ? ` ${Math.round((memory.score ?? 0) * 100)}%` : '';
-    let label = '';
-    if (isTarget(person)) label = `${mode === 'room' ? opponent()?.name ?? '상대' : '상대'}${percent}`;
-    else if (lock) label = `행인${percent}`;
-    if (dead) label = '탈락';
-    ctx.fillStyle = '#fff';
-    ctx.font = `bold ${unit * 8}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(label, cx, y - unit * 2);
+    if (state === 'target') {
+      // 머리 위 ▼
+      ctx.fillStyle = LOOK.target.color;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = unit;
+      ctx.beginPath();
+      ctx.moveTo(cx - unit * 9, y - unit * 18);
+      ctx.lineTo(cx + unit * 9, y - unit * 18);
+      ctx.lineTo(cx, y - unit * 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (state === 'down') {
+      const [a, b, c, d] = shape.torso;
+      ctx.strokeStyle = '#ddd';
+      ctx.lineWidth = unit * 2;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(c.x, c.y);
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(d.x, d.y);
+      ctx.stroke();
+    } else if (state === 'locking') {
+      // 차오르는 고리 = 지정 진행률
+      const done = 1 - Math.max(0, locking.until - now) / LOCK_MS;
+      const cy = (shape.torso[0].y + shape.torso[2].y) / 2;
+      ctx.strokeStyle = '#2f81f7';
+      ctx.lineWidth = unit * 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(shape.size * 0.5, unit * 20), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * done);
+      ctx.stroke();
+    }
   }
+}
+
+// 기준값 조절용: 조준점에 있는 사람이 상대와 닮은 정도
+function similarityText() {
+  if (!lock) return '';
+  const center = { x: video.videoWidth / 2, y: video.videoHeight / 2 };
+  const person = people.find((p) => hitPart(p.shape, center));
+  return person ? ` · 닮음 ${Math.round((person.memory.score ?? 0) * 100)}%` : '';
 }
 
 function hintText(now) {
@@ -482,12 +551,12 @@ function loop(now) {
   recognize(performance.now());
   if (locking && performance.now() >= locking.until) finishLock();
 
-  draw();
+  draw(performance.now());
   renderStats();
   $('hint').textContent = hintText(performance.now());
   const target = aimed(performance.now());
   $('crosshair').classList.toggle('on-target', Boolean(target && targetHealth(target.person)));
-  $('debug').textContent = `인식 ${people.length}명 · 초당 ${rate}회 · ${detector.delegate}`;
+  $('debug').textContent = `인식 ${people.length}명 · 초당 ${rate}회 · ${detector.delegate}${similarityText()}`;
 }
 
 // ---------- 버튼 ----------
