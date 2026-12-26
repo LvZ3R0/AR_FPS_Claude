@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>AR FPS 3단계 테스트</title>
+  <title>AR FPS 1대1</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,18 +16,15 @@
     <h1>AR FPS</h1>
     <p id="inapp" class="warn" hidden>카카오톡·네이버 같은 앱 안의 브라우저에서는 카메라가 안 될 수 있어요. Safari나 Chrome에서 열어 주세요.</p>
     <input id="name" type="text" maxlength="10" placeholder="닉네임" autocomplete="off">
-    <p id="outfit"></p>
-    <button id="register" type="button">① 내 옷차림 등록</button>
-    <p>② 방에 들어가기</p>
-    <button id="ffa" class="primary" type="button">FFA 방 (코드 없이)</button>
+    <p>1대1 배틀</p>
+    <button id="create" class="primary" type="button">새 방 만들기</button>
     <div class="row">
       <input id="code" type="text" inputmode="numeric" maxlength="4" placeholder="방 코드" autocomplete="off">
       <button id="join" type="button">입장</button>
     </div>
-    <button id="create" type="button">새 방 만들기</button>
     <button id="practice" type="button">혼자 연습</button>
     <p id="status" role="status"></p>
-    <p class="note">카메라 영상은 전송·저장하지 않아요. 방에 들어가면 닉네임과 옷 색 정보(숫자)를 같은 방 사람에게 보내요.<br>P2P 연결이라 같은 방 사람이 내 IP 주소를 알 수 있고, FFA 방은 누구나 들어올 수 있어요.<br>움직일 때는 주변을 먼저 살펴 주세요.</p>
+    <p class="note">카메라 영상은 전송·저장하지 않아요. 상대의 옷 색 정보(숫자)는 내 폰에서만 쓰고 나가면 지워져요.<br>P2P 연결이라 상대가 내 IP 주소를 알 수 있어요.<br>지나가는 사람에게 카메라가 향하지 않게 한적한 곳에서, 주변을 살피며 해 주세요.</p>
   </section>
 
   <div id="hud" hidden>
@@ -44,21 +41,11 @@
       </div>
       <button id="leave" type="button">나가기</button>
     </div>
-    <div id="panel" hidden>
-      <p id="guide" role="status"></p>
-      <div class="row">
-        <button id="front" type="button">앞모습</button>
-        <button id="back" type="button">뒷모습</button>
-        <button id="flip" type="button">카메라 전환</button>
-      </div>
-      <div class="row">
-        <button id="save" type="button">저장</button>
-        <button id="cancel" type="button">취소</button>
-      </div>
-    </div>
+    <div id="hint" role="status"></div>
     <div id="bottom">
       <div id="side">
         <span id="ammo"></span>
+        <button id="lock" type="button">상대 지정</button>
         <button id="scope" type="button" aria-pressed="false">스코프</button>
         <button id="reload" type="button">재장전</button>
       </div>

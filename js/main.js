@@ -5,7 +5,7 @@ import {
 } from './game.js';
 import { createDetector } from './detector.js';
 import { describe, identify } from './appearance.js';
-import { joinRoom, cleanProfile } from './net.js';
+import { joinRoom } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video');
@@ -16,17 +16,15 @@ const sampleCanvas = document.createElement('canvas');
 const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
-const FFA_CODE = 'ffa';
-const STORE_KEY = 'ar-fps-me';
+const STORE_KEY = 'ar-fps-name';
 const SCOPE_ZOOM = 2.5;
-const COUNTDOWN_MS = 5000;
-const CAPTURE_MS = 4000;
-const SAMPLES_PER_SIDE = 16;
+const LOCK_MS = 4000;
+const MAX_SAMPLES = 20;
+const TARGET = 'target';
 const PART_NAME = { head: '머리', torso: '몸통', limb: '팔다리' };
 
-let mode = 'lobby'; // 'lobby' | 'capture' | 'practice' | 'room'
+let mode = 'lobby'; // 'lobby' | 'practice' | 'room'
 let detector = null;
-let facing = 'environment';
 let people = [];
 let detectedAt = 0;
 let identifiedAt = 0;
@@ -45,29 +43,21 @@ let deaths = 0;
 let room = null;
 let roomCode = '';
 let stateSentAt = 0;
-const remotes = new Map(); // id -> { id, name, samples, health, kills, deaths }
-let me = loadMe();
-let draft = null; // 내 옷차림 촬영 중 상태
+let myName = loadName();
+const remotes = new Map(); // id -> { id, name, health, kills, deaths } (1대1이라 최대 1명)
 
-// ---------- 저장 (이름과 옷 색 숫자만) ----------
+// 상대 지정: 상대의 옷 색 숫자. 이 폰 안에서만 쓰고 나가면 지웁니다.
+let lock = null;    // { name, samples }
+let locking = null; // 지정하는 중 { memory, until, samples }
 
-function loadMe() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORE_KEY));
-    return saved ? cleanProfile(saved) : { name: '', samples: [] };
-  } catch {
-    return { name: '', samples: [] };
-  }
+const opponent = () => remotes.values().next().value ?? null;
+
+function loadName() {
+  try { return localStorage.getItem(STORE_KEY) ?? ''; } catch { return ''; }
 }
 
-function saveMe() {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(me));
-  } catch { /* 저장이 막힌 브라우저에서는 새로고침 전까지만 유지 */ }
-}
-
-function renderLobby() {
-  $('outfit').textContent = me.samples.length ? '내 옷차림: 등록됨 ✓ (옷을 갈아입으면 다시 등록)' : '내 옷차림: 아직 없음';
+function saveName() {
+  try { localStorage.setItem(STORE_KEY, myName); } catch { /* 저장이 막힌 브라우저 */ }
 }
 
 // ---------- 카메라·인식 준비 ----------
@@ -88,25 +78,18 @@ function stopCamera() {
   video.srcObject = null;
 }
 
-async function openCamera(wanted) {
+async function prepare() {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('이 브라우저에서는 카메라를 쓸 수 없어요. https 주소를 Safari나 Chrome에서 열어 주세요.');
   }
+  const status = $('status');
+  status.textContent = '카메라를 여는 중…';
   stopCamera();
-  facing = wanted;
   video.srcObject = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: wanted }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
     audio: false,
   }).catch((error) => { throw new Error(cameraErrorMessage(error)); });
   await video.play();
-  // 셀카는 거울처럼 보여 줍니다
-  document.body.classList.toggle('mirrored', wanted === 'user');
-}
-
-async function prepare(wanted) {
-  const status = $('status');
-  status.textContent = '카메라를 여는 중…';
-  await openCamera(wanted);
   if (!detector) {
     status.textContent = '사람 인식 모델을 받는 중… (처음엔 조금 걸려요)';
     detector = await createDetector().catch((error) => {
@@ -139,10 +122,6 @@ async function enter(next, work) {
     tracker = createTracker();
     $('menu').hidden = true;
     $('hud').hidden = false;
-    $('panel').hidden = next !== 'capture';
-    $('bottom').hidden = next === 'capture';
-    $('stats').hidden = next === 'capture';
-    $('leave').hidden = next === 'capture';
     if (!looping) {
       looping = true;
       requestAnimationFrame(loop);
@@ -161,50 +140,52 @@ function resetMatch() {
   myHealth = createHealth();
   kills = 0;
   deaths = 0;
+  lock = null;
+  locking = null;
 }
 
 function toLobby(message = '') {
   room?.leave();
   room = null;
   remotes.clear();
-  draft = null;
   mode = 'lobby';
+  lock = null;
+  locking = null;
   scoped = false;
-  document.body.classList.remove('scoped', 'mirrored', 'dead');
+  document.body.classList.remove('scoped', 'dead');
   $('scope').setAttribute('aria-pressed', 'false');
   $('room-status').textContent = '';
   $('hud').hidden = true;
   $('menu').hidden = false;
   stopCamera();
-  renderLobby();
   $('status').textContent = message;
 }
 
 function startRoom(code) {
-  me.name = $('name').value.trim().slice(0, 10) || me.name || `선수${Math.floor(Math.random() * 90) + 10}`;
-  $('name').value = me.name;
-  saveMe();
-  if (!me.samples.length) {
-    $('status').textContent = '먼저 내 옷차림을 등록해 주세요. 그래야 친구 화면에서 나를 알아볼 수 있어요.';
-    return;
-  }
+  myName = $('name').value.trim().slice(0, 10) || `선수${Math.floor(Math.random() * 90) + 10}`;
+  $('name').value = myName;
+  saveName();
   enter('room', async () => {
-    await prepare('environment');
+    await prepare();
     $('status').textContent = '연결 준비 중…';
     await loadPeerJs();
     resetMatch();
     roomCode = code;
-    room = joinRoom({ Peer: window.Peer, code, profile: me, handlers: roomHandlers });
+    room = joinRoom({
+      Peer: window.Peer, code, profile: { name: myName, samples: [] }, handlers: roomHandlers,
+    });
   });
 }
 
 const roomHandlers = {
   onStatus(text, kind) {
     if (kind === 'full') return toLobby(text);
-    $('room-status').textContent = `${roomCode === FFA_CODE ? 'FFA 방' : `방 ${roomCode}`} · ${text}`;
+    $('room-status').textContent = `방 ${roomCode} · ${text}`;
   },
   onJoin(id, profile) {
-    remotes.set(id, { id, ...profile, health: createHealth(), kills: 0, deaths: 0 });
+    // 다른 사람이 들어오면 상대를 다시 지정해야 합니다
+    if (lock && lock.name !== profile.name) clearLock();
+    remotes.set(id, { id, name: profile.name, health: createHealth(), kills: 0, deaths: 0 });
     flash(`${profile.name} 입장`, 'info');
   },
   onLeave(id) {
@@ -249,62 +230,39 @@ function takeHit(shooter, part) {
   sendState();
 }
 
-// ---------- 내 옷차림 촬영 ----------
+// ---------- 상대 지정 ----------
 
-let audio = null;
-function beep(freq = 880, seconds = 0.12) {
-  if (!audio) return;
-  const osc = audio.createOscillator();
-  const gain = audio.createGain();
-  osc.frequency.value = freq;
-  gain.gain.value = 0.2;
-  osc.connect(gain).connect(audio.destination);
-  osc.start();
-  osc.stop(audio.currentTime + seconds);
+function forgetScores() {
+  people.forEach((p) => { p.memory.scores = {}; p.memory.score = 0; p.memory.playerId = null; });
 }
 
-function openCapture() {
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  if (Audio) {
-    audio ??= new Audio();
-    audio.resume();
-  }
-  enter('capture', async () => {
-    await prepare('user');
-    draft = { front: [], back: [], side: null, startAt: 0, endAt: 0, lastBeep: 0, note: '' };
-  });
+function clearLock() {
+  lock = null;
+  locking = null;
+  forgetScores();
 }
 
-function startCapture(side) {
-  if (!draft || draft.side) return;
-  const now = performance.now();
-  Object.assign(draft, { side, startAt: now + COUNTDOWN_MS, endAt: now + COUNTDOWN_MS + CAPTURE_MS, lastBeep: 0 });
-  draft[side] = [];
+function startLock() {
+  if (mode === 'room' && !opponent()) return flash('상대가 아직 안 들어왔어요', 'info');
+  const center = { x: video.videoWidth / 2, y: video.videoHeight / 2 };
+  const subject = people
+    .filter((p) => hitPart(p.shape, center))
+    .sort((a, b) => b.shape.size - a.shape.size)[0];
+  if (!subject) return flash('조준점을 상대 몸에 맞추고 눌러 주세요', 'info');
+  clearLock();
+  locking = { memory: subject.memory, until: performance.now() + LOCK_MS, samples: [] };
 }
 
-function updateCapture(now) {
-  if (draft.side) {
-    const second = Math.ceil((draft.startAt - now) / 1000);
-    if (now < draft.startAt && second !== draft.lastBeep) {
-      draft.lastBeep = second;
-      beep();
-    }
-    if (now >= draft.endAt) {
-      draft.note = draft[draft.side].length ? '' : '사람이 잡히지 않았어요. 상반신 이상 보이게 다시 찍어 주세요.';
-      beep(draft.note ? 220 : 1320, 0.4);
-      draft.side = null;
-    }
-  }
-  const side = draft.side === 'front' ? '앞모습' : '뒷모습';
-  $('guide').textContent = !draft.side
-    ? draft.note || '폰을 세워 두고 촬영을 누른 뒤 2~3걸음 물러나세요. 친구가 찍어 줄 땐 카메라를 전환하세요.'
-    : now < draft.startAt
-      ? `${side}: ${Math.ceil((draft.startAt - now) / 1000)}초 뒤 촬영`
-      : `${side} 촬영 중… ${Math.ceil((draft.endAt - now) / 1000)}`;
-  $('front').textContent = `앞모습 ${draft.front.length ? '✓' : ''}`;
-  $('back').textContent = `뒷모습 ${draft.back.length ? '✓' : ''}`;
-  $('front').disabled = $('back').disabled = $('flip').disabled = Boolean(draft.side);
-  $('save').disabled = Boolean(draft.side) || !(draft.front.length || draft.back.length);
+function finishLock() {
+  const { memory, samples } = locking;
+  locking = null;
+  if (samples.length < 3) return flash('놓쳤어요. 다시 지정해 주세요', 'info');
+  lock = { name: opponent()?.name ?? null, samples: samples.slice(-MAX_SAMPLES) };
+  forgetScores();
+  memory.playerId = TARGET;
+  memory.scores = { [TARGET]: 1 };
+  memory.score = 1;
+  flash('상대 지정 완료', 'hit');
 }
 
 // ---------- 인식 ----------
@@ -342,28 +300,30 @@ function snapshot() {
 
 // 0.2초마다 옷 색 읽기
 function recognize(now) {
-  if (now - identifiedAt < 200 || !people.length) return;
-  if (mode === 'capture') {
-    if (!draft.side || now < draft.startAt || draft[draft.side].length >= SAMPLES_PER_SIDE) return;
-    identifiedAt = now;
-    const { image, scale } = snapshot();
-    const biggest = [...people].sort((a, b) => b.shape.size - a.shape.size)[0];
-    const desc = describe(image, biggest.shape, scale);
-    if (desc) draft[draft.side].push(desc);
-  } else if (mode === 'room' && remotes.size) {
-    identifiedAt = now;
-    const { image, scale } = snapshot();
-    identify(
-      people.map((p) => ({ memory: p.memory, desc: describe(image, p.shape, scale) })),
-      [...remotes.values()],
-    );
+  if (now - identifiedAt < 200 || !people.length || (!lock && !locking)) return;
+  identifiedAt = now;
+  const { image, scale } = snapshot();
+  if (locking) {
+    // 처음 고른 그 사람만 계속 촬영 (행인이 섞이지 않게)
+    const subject = people.find((p) => p.memory === locking.memory);
+    const desc = subject && describe(image, subject.shape, scale);
+    if (desc) locking.samples.push(desc);
+    return;
   }
+  identify(
+    people.map((p) => ({ memory: p.memory, desc: describe(image, p.shape, scale) })),
+    [{ id: TARGET, samples: lock.samples }],
+  );
 }
 
-const playerOf = (person) => remotes.get(person.memory.playerId) ?? null;
+const isTarget = (person) => Boolean(lock) && person.memory.playerId === TARGET;
 
-// 연습 모드는 아무나 표적, 방에서는 알아본 선수만
-const targetHealth = (person) => (mode === 'room' ? playerOf(person)?.health ?? null : person.health);
+// 맞힐 수 있는 사람의 체력. null이면 맞지 않음.
+// 연습 모드는 지정 전에는 아무나, 지정 후에는 그 사람만.
+function targetHealth(person) {
+  if (mode === 'room') return isTarget(person) ? opponent()?.health ?? null : null;
+  return !lock || isTarget(person) ? person.health : null;
+}
 
 // 화면 가운데(조준점)에 있는 사람. 겹치면 더 크게 보이는(가까운) 사람.
 function aimed(now) {
@@ -387,7 +347,11 @@ function flash(text, kind) {
 }
 
 function shoot() {
-  if (mode === 'capture' || myHealth.deadAt !== null) return;
+  if (locking || myHealth.deadAt !== null) return;
+  if (mode === 'room') {
+    if (!opponent()) return flash('상대를 기다리는 중', 'info');
+    if (!lock) return flash('먼저 상대를 지정해 주세요', 'info');
+  }
   const now = performance.now();
   const result = fire(gun, now);
   if (result === 'reloading') flash('재장전 중', 'info');
@@ -396,18 +360,19 @@ function shoot() {
   $('crosshair').animate([{ transform: 'scale(1.8)' }, { transform: 'scale(1)' }], 150);
   const target = aimed(now);
   if (!target) return flash('빗나감', 'info');
+  const health = targetHealth(target.person);
+  if (!health) return flash('상대가 아니에요', 'info');
 
   if (mode === 'room') {
-    const player = playerOf(target.person);
-    if (!player) return flash('누구인지 확인 안 됨', 'info');
-    room.sendTo(player.id, { type: 'hit', part: target.part });
-    return flash(`${player.name} ${PART_NAME[target.part]} 명중`, 'hit');
+    const other = opponent();
+    room.sendTo(other.id, { type: 'hit', part: target.part });
+    return flash(`${other.name} ${PART_NAME[target.part]} 명중`, 'hit');
   }
 
-  const amount = damage(target.person.health, target.part, gun.weapon, now);
-  if (target.person.health.deadAt !== null) {
+  const amount = damage(health, target.part, gun.weapon, now);
+  if (health.deadAt !== null) {
     kills += 1;
-    flash(`처치! (${target.person.id}번)`, 'kill');
+    flash('처치!', 'kill');
   } else {
     flash(`${PART_NAME[target.part]} 명중 -${amount}`, 'hit');
   }
@@ -423,12 +388,12 @@ function draw() {
   const unit = Math.max(w, h) / 400;
 
   for (const person of people) {
-    const { id, shape, memory } = person;
-    const player = mode === 'room' ? playerOf(person) : null;
-    const health = mode === 'capture' ? null : targetHealth(person);
-    const dead = health != null && health.deadAt !== null;
-    ctx.strokeStyle = dead ? '#888' : mode === 'room' && !player ? '#ffd166' : '#3df5a6';
-    ctx.lineWidth = unit;
+    const { shape, memory } = person;
+    const health = targetHealth(person);
+    const dead = health !== null && health.deadAt !== null;
+    const chosen = locking?.memory === memory;
+    ctx.strokeStyle = chosen ? '#fff' : dead || (lock && !health) ? '#888' : health ? '#3df5a6' : '#ffd166';
+    ctx.lineWidth = chosen ? unit * 2 : unit;
 
     ctx.beginPath();
     shape.torso.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
@@ -443,7 +408,6 @@ function draw() {
       ctx.arc(shape.head.x, shape.head.y, shape.head.r, 0, Math.PI * 2);
       ctx.stroke();
     }
-    if (mode === 'capture') continue; // 거울 화면에서는 글자를 그리지 않음
 
     const top = shape.head ? shape.head.y - shape.head.r : shape.torso[0].y - shape.size * 0.5;
     const cx = (shape.torso[0].x + shape.torso[1].x) / 2;
@@ -455,14 +419,24 @@ function draw() {
       ctx.fillStyle = health.hp > 40 ? '#3df5a6' : '#ff5a5a';
       ctx.fillRect(cx - barW / 2, y, (barW * health.hp) / RULES.maxHp, unit * 4);
     }
+    // 닮은 정도(%)는 시험용 표시
+    const percent = lock ? ` ${Math.round((memory.score ?? 0) * 100)}%` : '';
+    let label = '';
+    if (isTarget(person)) label = `${mode === 'room' ? opponent()?.name ?? '상대' : '상대'}${percent}`;
+    else if (lock) label = `행인${percent}`;
+    if (dead) label = '탈락';
     ctx.fillStyle = '#fff';
     ctx.font = `bold ${unit * 8}px sans-serif`;
     ctx.textAlign = 'center';
-    // 닮은 정도(%)는 시험용 표시
-    const percent = `${Math.round((memory.score ?? 0) * 100)}%`;
-    const label = mode !== 'room' ? `${id}번` : player ? `${player.name} ${percent}` : `? ${percent}`;
-    ctx.fillText(dead ? `${player?.name ?? ''} 탈락` : label, cx, y - unit * 2);
+    ctx.fillText(label, cx, y - unit * 2);
   }
+}
+
+function hintText(now) {
+  if (locking) return `상대 지정 중… ${Math.ceil((locking.until - now) / 1000)}초\n계속 비춰 주세요. 상대가 한 바퀴 돌면 좋아요`;
+  if (lock) return '';
+  if (mode === 'practice') return "'상대 지정'을 하면 그 사람만 맞아요";
+  return opponent() ? "조준점을 상대에게 맞추고 '상대 지정'" : '상대를 기다리는 중';
 }
 
 function renderStats() {
@@ -473,12 +447,12 @@ function renderStats() {
   $('hp-text').textContent = dead ? '탈락' : Math.ceil(myHealth.hp);
   document.body.classList.toggle('dead', inRoom && dead);
   const scores = inRoom
-    ? [{ name: `${me.name}(나)`, kills, deaths }, ...remotes.values()]
-      .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
+    ? [{ name: `${myName}(나)`, kills, deaths }, ...remotes.values()]
       .map((p) => `${p.name}  ${p.kills}킬 ${p.deaths}데스`)
     : [`처치 ${kills}`];
   $('scores').textContent = scores.join('\n');
   $('ammo').textContent = gun.reloadUntil ? '재장전…' : `${gun.ammo} / ${gun.weapon.magazine}`;
+  $('lock').textContent = lock ? '상대 다시 지정' : '상대 지정';
 }
 
 function loop(now) {
@@ -506,21 +480,22 @@ function loop(now) {
   updateHealth(myHealth, performance.now());
   if (mode === 'room' && (now - stateSentAt > 500 || (wasDead && myHealth.deadAt === null))) sendState();
   recognize(performance.now());
-  if (mode === 'capture') updateCapture(performance.now());
+  if (locking && performance.now() >= locking.until) finishLock();
 
   draw();
   renderStats();
-  $('crosshair').classList.toggle('on-target', mode !== 'capture' && Boolean(aimed(performance.now())));
+  $('hint').textContent = hintText(performance.now());
+  const target = aimed(performance.now());
+  $('crosshair').classList.toggle('on-target', Boolean(target && targetHealth(target.person)));
   $('debug').textContent = `인식 ${people.length}명 · 초당 ${rate}회 · ${detector.delegate}`;
 }
 
 // ---------- 버튼 ----------
 
-$('name').value = me.name;
-$('name').addEventListener('change', () => { me.name = $('name').value.trim().slice(0, 10); saveMe(); });
-$('register').addEventListener('click', openCapture);
+$('name').value = myName;
+$('name').addEventListener('change', () => { myName = $('name').value.trim().slice(0, 10); saveName(); });
 $('practice').addEventListener('click', () => enter('practice', async () => {
-  await prepare('environment');
+  await prepare();
   resetMatch();
 }));
 $('join').addEventListener('click', () => {
@@ -536,21 +511,8 @@ $('create').addEventListener('click', () => {
   $('code').value = code;
   startRoom(code);
 });
-$('ffa').addEventListener('click', () => startRoom(FFA_CODE));
 $('leave').addEventListener('click', () => toLobby());
-
-$('front').addEventListener('click', () => startCapture('front'));
-$('back').addEventListener('click', () => startCapture('back'));
-$('flip').addEventListener('click', () => {
-  openCamera(facing === 'user' ? 'environment' : 'user').catch((error) => toLobby(error.message));
-});
-$('cancel').addEventListener('click', () => toLobby());
-$('save').addEventListener('click', () => {
-  me.samples = [...draft.front, ...draft.back];
-  saveMe();
-  toLobby('옷차림을 등록했어요. 이제 방에 들어가세요.');
-});
-
+$('lock').addEventListener('click', startLock);
 $('fire').addEventListener('pointerdown', shoot);
 $('reload').addEventListener('click', () => reload(gun, performance.now()));
 $('scope').addEventListener('click', () => {
@@ -564,4 +526,3 @@ document.addEventListener('visibilitychange', () => {
   video.play().catch(() => {});
   navigator.wakeLock?.request('screen').catch(() => {});
 });
-renderLobby();

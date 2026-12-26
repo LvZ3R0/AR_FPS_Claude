@@ -56,3 +56,11 @@ test('한 선수가 두 사람에게 붙지 않는다', () => {
 test('작게 보여 색을 못 읽으면 건너뜀', () => {
   assert.equal(describe(scene(RED, BLACK), shape, 0.05), null);
 });
+
+test('1대1: 지정한 상대만 인정하고 바지 색만 같은 행인은 제외', () => {
+  const target = { id: 'target', samples: [look(RED, BLACK)] };
+  const entries = [look([160, 24, 32], BLACK), look(BLUE, BLACK), look([240, 240, 240], BLACK)]
+    .map((desc) => ({ memory: {}, desc }));
+  identify(entries, [target]);
+  assert.deepEqual(entries.map((e) => e.memory.playerId), ['target', null, null]);
+});

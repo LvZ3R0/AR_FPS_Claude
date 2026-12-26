@@ -77,36 +77,32 @@ function player(name, code = '1234') {
 }
 const names = (p) => [...p.seen.values()].sort();
 
-test('입장, 메시지 전달, 인원 제한, 방장 교체', async (t) => {
+test('1대1: 입장, 메시지 전달, 인원 제한, 방장 교체', async (t) => {
   const all = [];
   t.after(() => all.forEach((p) => p.room.leave()));
   const join = async (name) => { all.push(player(name)); await wait(); return all.at(-1); };
 
   const a = await join('a');
   const b = await join('b');
-  const c = await join('c');
   assert.equal(a.room.isHost, true);
-  assert.deepEqual(names(a), ['b', 'c']);
-  assert.deepEqual(names(c), ['a', 'b']);
+  assert.deepEqual(names(a), ['b']);
+  assert.deepEqual(names(b), ['a']);
 
-  // 손님 → 손님 (방장이 전달). 보낸 사람은 속일 수 없음
-  b.room.sendTo(c.room.id, { type: 'hit', part: 'head', from: 'fake' });
+  // 보낸 사람은 속일 수 없음
+  b.room.sendTo(a.room.id, { type: 'hit', part: 'head', from: 'fake' });
+  a.room.send({ type: 'state', hp: 50 });
   await wait();
-  assert.deepEqual(c.inbox.map((m) => [m.type, m.from]), [['hit', b.room.id]]);
-  assert.equal(a.inbox.length, 0);
-  b.room.send({ type: 'state', hp: 50 });
-  await wait();
-  assert.equal(a.inbox.at(-1).from, b.room.id);
-  assert.equal(c.inbox.at(-1).hp, 50);
+  assert.deepEqual(a.inbox.map((m) => [m.type, m.from]), [['hit', b.room.id]]);
+  assert.equal(b.inbox.at(-1).hp, 50);
 
-  await join('d');
-  const e = await join('e');
-  assert.equal(e.status, 'full');
-  assert.equal(a.seen.size, 3);
+  const c = await join('c');
+  assert.equal(c.status, 'full');
+  assert.deepEqual(names(a), ['b']);
 
   a.room.leave();
   await wait(200);
-  const rest = all.slice(1, 4);
-  assert.equal(rest.filter((p) => p.room.isHost).length, 1);
-  rest.forEach((p) => assert.equal(p.seen.size, 2));
+  assert.equal(b.room.isHost, true);
+  const d = await join('d');
+  assert.deepEqual(names(b), ['d']);
+  assert.deepEqual(names(d), ['b']);
 });

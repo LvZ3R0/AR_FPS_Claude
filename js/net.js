@@ -2,7 +2,7 @@
 // 방에 처음 들어온 폰이 '방장'이 되어 다른 폰의 메시지를 전달합니다.
 // 방장이 나가면 남은 폰 중 하나가 자동으로 새 방장이 됩니다.
 
-export const NET = { maxPlayers: 4, timeoutMs: 10000, pingMs: 1000 };
+export const NET = { maxPlayers: 2, timeoutMs: 10000, pingMs: 1000 };
 const PREFIX = 'arfps-lvz3r0-';
 const RELAYED = new Set(['hit', 'state', 'killed']);
 
@@ -139,7 +139,7 @@ export function joinRoom({ Peer, code, profile, handlers, retryDelay = () => 500
       handlers.onStatus('연결됨', 'ok');
     } else if (msg.type === 'join') addPlayer(msg.id, cleanProfile(msg.profile));
     else if (msg.type === 'leave') removePlayer(msg.id);
-    else if (msg.type === 'full') { api.leave(); handlers.onStatus('방이 가득 찼어요 (최대 4명)', 'full'); }
+    else if (msg.type === 'full') { api.leave(); handlers.onStatus(`방이 가득 찼어요 (최대 ${NET.maxPlayers}명)`, 'full'); }
     else if (RELAYED.has(msg.type)) handlers.onMessage(msg.from, msg);
   }
 
@@ -168,6 +168,7 @@ export function joinRoom({ Peer, code, profile, handlers, retryDelay = () => 500
       else safeSend(hostConn, { ...msg, to: id });
     },
     leave() {
+      if (closed) return; // 두 번 불려도 한 번만 정리
       closed = true;
       clearTimeout(retryTimer);
       clearInterval(watchdog);
